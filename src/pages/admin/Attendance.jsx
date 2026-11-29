@@ -15,6 +15,7 @@ import { attendanceService } from '../../services/attendanceService';
 import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import ErrorMessage from '../../components/ErrorMessage';
+import AttendanceCalendar from '../../components/AttendanceCalendar';
 import { formatClassLabel, formatDate, getErrorMessage } from '../../utils/helpers';
 
 const getIndiaTodayISO = () =>
@@ -504,6 +505,14 @@ const AdminAttendance = () => {
           </div>
         </div>
       )}
+
+      <div className="pt-2">
+        <div className="mb-3">
+          <h3 className="text-base font-bold text-slate-900">Attendance Calendar</h3>
+          <p className="text-sm text-slate-500">View real saved attendance by student and month.</p>
+        </div>
+        <AttendanceCalendar mode="admin" initialClass={selectedClass} />
+      </div>
     </div>
   );
 };

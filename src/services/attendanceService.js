@@ -6,6 +6,11 @@ export const attendanceService = {
     return data;
   },
 
+  async getAdminCalendar(params = {}) {
+    const { data } = await api.get('/admin/attendance/calendar', { params });
+    return data;
+  },
+
   async getMyAttendanceSummary() {
     const { data } = await api.get('/student/attendance/summary');
     return data;
