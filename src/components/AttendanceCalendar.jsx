@@ -122,6 +122,16 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
   }, [fetchAttendance]);
 
   useEffect(() => {
+    const refreshCalendar = (event) => {
+      const detail = event?.detail || {};
+      if (detail.class_type && detail.class_type !== classType) return;
+      fetchAttendance();
+    };
+    window.addEventListener('academyflow:attendance-updated', refreshCalendar);
+    return () => window.removeEventListener('academyflow:attendance-updated', refreshCalendar);
+  }, [isAdmin, classType, fetchAttendance]);
+
+  useEffect(() => {
     if (!serverToday) return;
     const serverMonth = monthFromKey(serverToday.slice(0, 7));
     setSelectedMonth((current) => (current > serverMonth ? serverMonth : current));
@@ -139,6 +149,36 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
     });
     return map;
   }, [records]);
+
+  const allStudentsDateMap = useMemo(() => {
+    const recordsByDate = {};
+    records.forEach((record) => {
+      const date = record.date || record.date_key;
+      if (!date) return;
+      if (!recordsByDate[date]) recordsByDate[date] = [];
+      recordsByDate[date].push(record);
+    });
+
+    return Object.fromEntries(
+      Object.entries(recordsByDate).map(([date, dateRecords]) => {
+        const hasAbsent = dateRecords.some((record) => record.status === 'absent');
+        const presentStudentCodes = new Set(
+          dateRecords
+            .filter((record) => record.status === 'present')
+            .map((record) => record.student_code)
+            .filter(Boolean)
+        );
+        const allPresent = students.length > 0
+          && presentStudentCodes.size === students.length
+          && !hasAbsent;
+
+        return [
+          date,
+          hasAbsent ? 'at_least_one_absent' : allPresent ? 'all_present' : 'no_record',
+        ];
+      })
+    );
+  }, [records, students]);
 
   const calendarDays = useMemo(() => {
     const year = selectedMonth.getFullYear();
@@ -256,13 +296,32 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
               if (!date) return <div key={`blank-${index}`} />;
               const dateKey = toDateKey(date);
               const future = dateKey > todayKey;
-              const status = isAllStudents ? null : (future ? null : recordMap[dateKey]);
+              const status = future
+                ? null
+                : isAllStudents
+                  ? allStudentsDateMap[dateKey] || 'no_record'
+                  : recordMap[dateKey];
               const today = dateKey === todayKey;
               const circleClass = status === 'present'
                 ? 'bg-emerald-600 text-white'
                 : status === 'absent'
                   ? 'bg-rose-600 text-white'
+                  : status === 'all_present'
+                    ? 'bg-emerald-600 text-white'
+                    : status === 'at_least_one_absent'
+                      ? 'bg-blue-600 text-white'
                   : 'bg-slate-100 text-slate-700';
+              const statusLabel = future
+                ? 'Future date'
+                : status === 'present'
+                  ? 'Present'
+                  : status === 'absent'
+                    ? 'Absent'
+                    : status === 'all_present'
+                      ? 'All Present'
+                      : status === 'at_least_one_absent'
+                        ? 'At Least One Absent'
+                        : 'No Attendance Record';
 
               return (
                 <button
@@ -271,7 +330,7 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
                   disabled={future}
                   onClick={() => setSelectedDate({ dateKey, status })}
                   className={`flex min-h-12 items-center justify-center rounded-lg border border-transparent p-1 transition sm:min-h-16 ${future ? 'cursor-not-allowed opacity-45' : 'hover:border-indigo-200'} ${today ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}
-                  aria-label={`${formatLongDate(dateKey)}: ${future ? 'Future date' : status || 'No Attendance Record'}`}
+                  aria-label={`${formatLongDate(dateKey)}: ${statusLabel}`}
                 >
                   <span className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold sm:h-11 sm:w-11 sm:text-sm ${circleClass}`}>
                     {date.getDate()}
@@ -282,9 +341,19 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
           </div>
 
           <div className="mt-4 flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-600">
-            <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-emerald-600" />Present</span>
-            <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-rose-600" />Absent</span>
-            <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-slate-300" />No Attendance Record</span>
+            {isAllStudents ? (
+              <>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-emerald-600" />All Present</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-blue-600" />At Least One Absent</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-slate-300" />No Attendance Record</span>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-emerald-600" />Present</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-rose-600" />Absent</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-slate-300" />No Attendance Record</span>
+              </>
+            )}
           </div>
 
           {isAllStudents && records.length > 0 && (
@@ -327,7 +396,13 @@ const AttendanceCalendar = ({ mode = 'student', initialClass = null }) => {
             </div>
             <p className="mt-4 text-sm font-semibold text-slate-700">
               {selectedDate.status
-                ? `Status: ${selectedDate.status === 'present' ? 'Present' : 'Absent'}`
+                ? `Status: ${
+                  selectedDate.status === 'present' || selectedDate.status === 'all_present'
+                    ? 'All Present'
+                    : selectedDate.status === 'at_least_one_absent'
+                      ? 'At Least One Absent'
+                      : 'Absent'
+                }`
                 : 'No attendance record found for this date.'}
             </p>
           </div>

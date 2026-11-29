@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCheck,
   XCircle,
@@ -41,8 +41,10 @@ const AdminAttendance = () => {
   const [error, setError] = useState('');
   const [dateWarning, setDateWarning] = useState('');
   const [justUpdatedIds, setJustUpdatedIds] = useState({});
+  const attendanceRequestRef = useRef(0);
 
   const loadAttendanceData = useCallback(async () => {
+    const requestId = ++attendanceRequestRef.current;
     const targetDate = mode === 'normal' ? serverToday : selectedDate;
     if (mode === 'edit' && targetDate > serverToday) {
       setDateWarning('Future attendance is not allowed.');
@@ -53,6 +55,9 @@ const AdminAttendance = () => {
       return;
     }
 
+    setRows([]);
+    setExistingMap({});
+    setStatusMap({});
     setLoading(true);
     setError('');
     setDateWarning('');
@@ -67,6 +72,7 @@ const AdminAttendance = () => {
           : Promise.resolve({ students: [] });
 
       const [attRes, studentsRes] = await Promise.all([attPromise, studentsPromise]);
+      if (requestId !== attendanceRequestRef.current) return;
 
       if (attRes.server_today) {
         setServerToday(attRes.server_today);
@@ -111,9 +117,10 @@ const AdminAttendance = () => {
       setExistingMap(existingByStudent);
       setStatusMap(nextStatusMap);
     } catch (err) {
+      if (requestId !== attendanceRequestRef.current) return;
       setError(getErrorMessage(err, 'Failed to load attendance sheet.'));
     } finally {
-      setLoading(false);
+      if (requestId === attendanceRequestRef.current) setLoading(false);
     }
   }, [mode, serverToday, selectedDate, selectedClass]);
 
@@ -211,6 +218,9 @@ const AdminAttendance = () => {
       setJustUpdatedIds(updatedFlags);
       showToast('Attendance updated successfully.');
       await loadAttendanceData();
+      window.dispatchEvent(new CustomEvent('academyflow:attendance-updated', {
+        detail: { date: selectedDate, class_type: selectedClass },
+      }));
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to update attendance.'), 'error');
     } finally {
@@ -315,6 +325,12 @@ const AdminAttendance = () => {
                 value={selectedClass}
                 onChange={(e) => {
                   setJustUpdatedIds({});
+                  attendanceRequestRef.current += 1;
+                  setRows([]);
+                  setExistingMap({});
+                  setStatusMap({});
+                  setLoading(true);
+                  setError('');
                   setSelectedClass(e.target.value);
                 }}
                 className="input-field"
